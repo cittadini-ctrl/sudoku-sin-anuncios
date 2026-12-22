@@ -6,6 +6,8 @@
 <title>Sudoku sin anuncios</title>
 <meta name="claude:search" content="Juego de Sudoku para celular, sin publicidad. Se elige dificultad, se completa el tablero de 9×9 tocando casillas y números, con notas, deshacer, borrar, pistas, cronómetro y contador de errores. Cada número correcto suma puntos con combos, los errores restan y al terminar hay bonus de tiempo, de una a tres estrellas y un top 10 de récords por nivel con nombre, puntos, tiempo, errores y pistas. Al completar una fila, columna, cuadro o número saltan las casillas, estallan chispas de colores y aparece un cartel de combo. Tablero blanco sobre fondo azul cobalto, con tema oscuro azul noche y teclado numérico grande. También llamado sudoku clásico, rompecabezas de números o number place.">
 <meta name="theme-color" content="#2340c8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -421,6 +423,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* récords: top 10 por nivel, ordenados por puntos */
 const RK='sudoku-records-v1';
+/* Dentro de claude.ai: base del artefacto. Instalado como app o abierto desde la web: Firebase Realtime Database (la misma de El Escondite, sección "sudoku"). */
+const RTDB='https://el-escondite-d45b0-default-rtdb.firebaseio.com';
+const IN_CLAUDE=!!window.claude?.use;
+const FB=!IN_CLAUDE&&/^https:\/\/[a-z0-9-]+\.(firebaseio\.com|[a-z0-9-]+\.firebasedatabase\.app)$/.test(RTDB);
 let DB=null,rTab='medio';
 (window.claude?.use?.('db')??Promise.resolve(null)).then(d=>{DB=d||null}).catch(()=>{});
 const tmo=(p,ms)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j({code:'timeout'}),ms))]);
@@ -434,16 +440,35 @@ function cleanRec(o){
 const sortRecs=l=>l.sort((a,b)=>b.score-a.score||a.t-b.t||a.at-b.at);
 const localAll=()=>{try{const a=JSON.parse(localStorage.getItem(RK)||'[]');return Array.isArray(a)?a:[]}catch{return[]}};
 async function getRecs(lv){
-  if(!DB)try{DB=await tmo(window.claude?.use?.('db')??Promise.resolve(null),4000)}catch{}
-  if(DB){try{const q=await tmo(DB.collection('records').where('lv','==',lv).get(),10000);return{list:sortRecs(q.docs.map(x=>cleanRec({...x.data(),id:x.id}))).slice(0,10),shared:true}}catch{}}
+  if(IN_CLAUDE&&!DB)try{DB=await tmo(window.claude.use('db'),4000)}catch{}
+  if(DB){try{const q=await tmo(DB.collection('records').where('lv','==',lv).get(),10000);return{list:sortRecs(q.docs.map(x=>cleanRec({...x.data(),id:x.id}))).slice(0,10),shared:'claude'}}catch{}}
+  if(FB){try{const r=await tmo(fetch(`${RTDB}/sudoku/${lv}.json?orderBy=%22score%22&limitToLast=10`),10000);if(!r.ok)throw 0;const js=await r.json()||{};
+    return{list:sortRecs(Object.entries(js).map(([id,v])=>cleanRec({...(v||{}),lv,id}))).slice(0,10),shared:'fb'}}catch{}}
   return{list:sortRecs(localAll().map(cleanRec).filter(r=>r.lv===lv)).slice(0,10),shared:false}}
+const saveLocal=a=>{try{const keep=[];Object.keys(LV).forEach(k=>keep.push(...a.filter(x=>x&&x.lv===k).sort((x,y)=>cleanRec(y).score-cleanRec(x).score||cleanRec(x).t-cleanRec(y).t).slice(0,10)));localStorage.setItem(RK,JSON.stringify(keep))}catch{}};
+async function putRec(rec){
+  const c=cleanRec(rec);
+  if(!FB||!/^[a-z0-9]{6,20}$/.test(c.id))return false;
+  try{const r=await tmo(fetch(`${RTDB}/sudoku/${c.lv}/${c.id}.json`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:c.name,score:c.score,stars:c.stars,t:c.t,err:c.err,hints:c.hints,at:c.at||Date.now()})}),10000);
+    if(r.ok)return true;
+    // ya se había subido antes (las reglas no dejan sobrescribir): cuenta como compartido
+    if(r.status===401||r.status===403){const g=await tmo(fetch(`${RTDB}/sudoku/${c.lv}/${c.id}.json`),8000);if(g.ok&&(await g.json()))return true}
+    return false}catch{return false}}
 async function addRec(rec){
-  try{const a=localAll().filter(x=>x&&x.lv);a.push(rec);const keep=[];Object.keys(LV).forEach(k=>keep.push(...sortRecs(a.map(cleanRec).filter(r=>r.lv===k)).slice(0,10)));localStorage.setItem(RK,JSON.stringify(keep))}catch{}
-  if(!DB)return false;
-  const{id,...data}=rec;
-  try{await tmo(DB.doc('records/'+id).set(data),10000)}catch{return false}
-  try{const q=await DB.collection('records').where('lv','==',rec.lv).get();const l=sortRecs(q.docs.map(x=>cleanRec({...x.data(),id:x.id})));for(const x of l.slice(10))await DB.doc('records/'+x.id).delete()}catch{}
-  return true}
+  const a=localAll();const mine={...rec,synced:false};a.push(mine);saveLocal(a);
+  if(DB){
+    const{id,...data}=rec;
+    try{await tmo(DB.doc('records/'+id).set(data),10000)}catch{return false}
+    try{const q=await DB.collection('records').where('lv','==',rec.lv).get();const l=sortRecs(q.docs.map(x=>cleanRec({...x.data(),id:x.id})));for(const x of l.slice(10))await DB.doc('records/'+x.id).delete()}catch{}
+    return true}
+  if(FB&&await putRec(rec)){const b=localAll();const m=b.find(x=>x&&x.id===rec.id);if(m){m.synced=true;saveLocal(b)}return true}
+  return false}
+/* los récords que quedaron solo en este celular (sin conexión) suben cuando vuelve internet */
+let syncing=false;
+async function syncRecs(){
+  if(!FB||syncing||!navigator.onLine)return;syncing=true;let any=false;
+  try{const a=localAll();for(const x of a){if(!x||x.synced||!x.id||!(cleanRec(x).score>0))continue;if(await putRec(x)){x.synced=true;any=true}}if(any)saveLocal(a)}finally{syncing=false}}
+addEventListener('online',syncRecs);setTimeout(syncRecs,3000);
 const day=ms=>ms?new Date(ms).toLocaleDateString('es',{day:'numeric',month:'short'}):'';
 function rows(el,list,meId,pend){
   const all=list.slice();if(pend)all.push({...pend,pend:true});sortRecs(all);
@@ -459,7 +484,7 @@ async function drawRecs(){
   $('rList').innerHTML='<li class="empty">Cargando récords…</li>';$('rNote').textContent='';
   const tab=rTab,{list,shared}=await getRecs(tab);if(tab!==rTab)return;
   rows($('rList'),list,s?.myRec);
-  $('rNote').textContent=(shared?'Top 10 compartido con quienes juegan con este link':'Top 10 guardado en este dispositivo')+'. Gana quien hace más puntos.'}
+  $('rNote').textContent=(shared==='claude'?'Top 10 compartido con quienes juegan con este link':shared?'Top 10 compartido con todos los que tienen el juego':'Top 10 guardado en este dispositivo')+'. Gana quien hace más puntos.'}
 function openRecs(tab){rTab=tab||rTab;$('recs').classList.add('on');drawRecs();$('rClose').focus()}
 $('rTabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){rTab=b.dataset.t;drawRecs()}});
 $('recBtn').onclick=()=>openRecs(s?.lv);
@@ -483,7 +508,7 @@ async function showRecords(){
   const lv=s.lv,me={id:s.myRec||Date.now().toString(36)+Math.random().toString(36).slice(2,7),lv,t:s.t,err:s.err,hints:hintsOf(s),score:s.res.final,stars:s.res.stars};
   $('recT').textContent='Récords · '+LV[lv][0];$('recForm').hidden=true;$('recList').innerHTML='<li class="empty">Cargando récords…</li>';$('recNote').textContent='';
   const g=s,{list,shared}=await getRecs(lv);if(s!==g)return;
-  $('recNote').textContent=shared?'Compartidos con quienes juegan con este link':'Guardados en este dispositivo';
+  $('recNote').textContent=shared==='claude'?'Compartidos con quienes juegan con este link':shared?'Compartidos con todos los que tienen el juego':'Guardados en este dispositivo';
   if(s.saved){rows($('recList'),list.some(x=>x.id===s.myRec)?list:sortRecs([...list,cleanRec({...me,name:lastName()})]).slice(0,10),s.myRec);return}
   const qual=me.score>0&&(list.length<10||me.score>list[list.length-1].score),top=!list.length||me.score>list[0].score;
   rows($('recList'),list,null,qual?me:null);
@@ -496,7 +521,7 @@ async function showRecords(){
     $('recSave').textContent='Guardando…';const ok=await addRec({...me,name,at:Date.now()});$('recSave').textContent='Guardar';
     s.saved=true;s.myRec=me.id;save();$('recForm').hidden=true;$('pname').blur();
     const r2=await getRecs(lv);rows($('recList'),r2.list.some(x=>x.id===me.id)?r2.list:sortRecs([...r2.list,cleanRec({...me,name,at:Date.now()})]).slice(0,10),me.id);
-    $('recNote').textContent=ok?'¡Guardado! Lo ven quienes juegan con este link':DB?'No se pudo compartir: quedó guardado en este dispositivo':'Guardado en este dispositivo';
+    $('recNote').textContent=ok?(DB?'¡Guardado! Lo ven quienes juegan con este link':'¡Guardado! Lo ven todos los que tienen el juego'):FB?'Sin conexión: quedó guardado en este celular y se sube solo cuando vuelva internet':DB?'No se pudo compartir: quedó guardado en este dispositivo':'Guardado en este dispositivo';
     const li=$('recList').querySelector('.me');if(li){const b=li.getBoundingClientRect();burst(b.left+b.width/2,b.top+b.height/2,18,6);chime(1)}}}
 $('dNext').onclick=()=>newGame(s.lv);
 $('dLv').onclick=()=>{$('done').classList.remove('on');openSheet()};
@@ -527,6 +552,7 @@ function start(d){
   s.shown=false;render()}
 window.claude?.hot?.snapshot(()=>s);
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+if(!IN_CLAUDE&&'serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>
 </body>

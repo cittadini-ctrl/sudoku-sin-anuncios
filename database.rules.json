@@ -1,0 +1,72 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "records": {
+      "$room": {
+        ".read": "$room.matches(/^[0-9]+$/)",
+        ".indexOn": [
+          "score"
+        ],
+        "$id": {
+          ".write": "!data.exists() && newData.exists() && $id.matches(/^[a-z0-9]{6,20}$/)",
+          ".validate": "newData.hasChildren(['name', 'score', 'stars', 'time', 'at'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+          },
+          "score": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30000"
+          },
+          "stars": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3"
+          },
+          "time": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "sudoku": {
+      "$lv": {
+        ".read": "$lv.matches(/^(facil|medio|dificil|experto)$/)",
+        ".indexOn": [
+          "score"
+        ],
+        "$id": {
+          ".write": "!data.exists() && newData.exists() && $id.matches(/^[a-z0-9]{6,20}$/)",
+          ".validate": "newData.hasChildren(['name', 'score', 'stars', 't', 'err', 'hints', 'at'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 16"
+          },
+          "score": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 40000"
+          },
+          "stars": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3"
+          },
+          "t": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "err": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "hints": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

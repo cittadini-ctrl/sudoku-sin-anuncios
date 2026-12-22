@@ -22,8 +22,22 @@ Juego de Sudoku para celular, sin publicidad, en un solo archivo (`index.html`).
 
 ## Dónde se guardan los récords
 
-En claude.ai, los récords se guardan en la base de datos del artefacto y los ve quien abra el juego con el link. Si el archivo se abre fuera de claude.ai, por ejemplo directo en el navegador, quedan guardados solo en ese dispositivo.
+- **En claude.ai:** en la base de datos del artefacto. Los ve quien abra el juego con el link.
+- **Instalado como app o abierto desde la web:** en Firebase Realtime Database, en la misma base de El Escondite (`el-escondite-d45b0`), dentro de la sección `sudoku`. Los ve todo el que tenga el juego.
+- **Sin conexión:** el récord queda guardado en el celular y se sube solo cuando vuelve internet.
+
+`database.rules.json` tiene las reglas de la base para los dos juegos: la sección `records` de El Escondite, sin cambios, y la nueva sección `sudoku`. Las reglas solo permiten crear récords nuevos (no modificarlos ni borrarlos) y validan cada campo. Para activarlas, copiá el archivo entero en la consola de Firebase, en **Realtime Database → Reglas → Publicar**. Pegarlo reemplaza todas las reglas, por eso incluye también las de El Escondite.
+
+La URL de la base está en la constante `RTDB` de `index.html`.
+
+## Archivos
+
+- `index.html`: el juego completo.
+- `manifest.webmanifest`, `sw.js`, `icon-*.png`: lo que permite instalarlo en el celular y usarlo sin internet.
+- `database.rules.json`: reglas de la base de récords (Firebase).
 
 ## Cómo abrirlo
 
-Abrí `index.html` en el navegador. No necesita instalar nada.
+Para instalarlo en el celular, tiene que estar publicado en una dirección https, por ejemplo con GitHub Pages. Desde esa dirección, el navegador ofrece "Agregar a pantalla de inicio" o "Instalar app".
+
+También podés abrir `index.html` directo en el navegador; en ese caso no se instala como app, pero los récords se comparten igual.
